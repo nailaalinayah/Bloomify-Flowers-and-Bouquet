@@ -1,13 +1,13 @@
 import { router } from "expo-router";
 import {
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { ProductImage } from "../components/ProductImage";
 import { useShop } from "../context/ShopContext";
 import { formatRupiah } from "../data/flowers";
 
@@ -42,9 +42,12 @@ export default function CartScreen() {
         <>
           {cartItems.map((item) => (
             <View style={styles.card} key={item.flowerId}>
-              <Image
-                source={{ uri: item.flower!.image }}
-                style={styles.image}
+              <ProductImage
+                imageUrl={item.flower!.image}
+                productId={item.flower!.id}
+                imageStyle={styles.image}
+                fallbackStyle={styles.imageFallback}
+                fallbackContent={<Text style={styles.fallbackEmoji}>💐</Text>}
               />
 
               <View style={styles.info}>
@@ -146,6 +149,15 @@ const styles = StyleSheet.create({
     height: 125,
     borderRadius: 12,
     backgroundColor: "#F6EAF0",
+  },
+  imageFallback: {
+    width: 105,
+    height: 125,
+    borderRadius: 12,
+    backgroundColor: "#F6EAF0",
+  },
+  fallbackEmoji: {
+    fontSize: 38,
   },
   info: {
     flex: 1,

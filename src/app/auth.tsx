@@ -1,3 +1,6 @@
+// NIM: 202410370110011
+
+// 1. Imports
 import { useState } from "react";
 import {
   ActivityIndicator,
@@ -9,18 +12,23 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useAuth } from "../context/AuthContext";
+import { useAuth, type UserRole } from "../context/AuthContext";
 
+// 2. Auth Screen Component
 export default function AuthScreen() {
   const { configured, signIn, signUp } = useAuth();
   const [isSignUp, setIsSignUp] = useState(false);
+  const [role, setRole] = useState<UserRole>("buyer");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
+  // 3. Submit Handler (Cegah Submit Ganda)
   const handleSubmit = async () => {
+    if (submitting) return;
+
     setError("");
     setNotice("");
     setSubmitting(true);
@@ -28,7 +36,7 @@ export default function AuthScreen() {
     try {
       const normalizedEmail = email.trim().toLowerCase();
       if (isSignUp) {
-        const hasSession = await signUp(normalizedEmail, password);
+        const hasSession = await signUp(normalizedEmail, password, role);
         if (!hasSession) {
           setNotice(
             "Akun dibuat. Konfirmasi melalui email, lalu kembali dan masuk.",
@@ -48,6 +56,7 @@ export default function AuthScreen() {
     }
   };
 
+  // 4. Render UI
   return (
     <KeyboardAvoidingView
       style={styles.screen}
@@ -96,6 +105,48 @@ export default function AuthScreen() {
           editable={!submitting}
         />
 
+        {isSignUp && (
+          <View style={styles.roleContainer}>
+            <Text style={styles.roleLabel}>Daftar sebagai:</Text>
+            <View style={styles.roleRow}>
+              <Pressable
+                style={[
+                  styles.roleOption,
+                  role === "buyer" && styles.roleOptionActive,
+                ]}
+                onPress={() => setRole("buyer")}
+                disabled={submitting}
+              >
+                <Text
+                  style={[
+                    styles.roleOptionText,
+                    role === "buyer" && styles.roleOptionTextActive,
+                  ]}
+                >
+                  Pembeli (Buyer)
+                </Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.roleOption,
+                  role === "seller" && styles.roleOptionActive,
+                ]}
+                onPress={() => setRole("seller")}
+                disabled={submitting}
+              >
+                <Text
+                  style={[
+                    styles.roleOptionText,
+                    role === "seller" && styles.roleOptionTextActive,
+                  ]}
+                >
+                  Penjual (Seller)
+                </Text>
+              </Pressable>
+            </View>
+          </View>
+        )}
+
         {error !== "" && <Text style={styles.error}>{error}</Text>}
         {notice !== "" && <Text style={styles.notice}>{notice}</Text>}
 
@@ -135,6 +186,7 @@ export default function AuthScreen() {
   );
 }
 
+// 5. Styles
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
@@ -180,6 +232,40 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     color: "#633D50",
     marginBottom: 12,
+  },
+  roleContainer: {
+    marginBottom: 14,
+  },
+  roleLabel: {
+    color: "#82415E",
+    fontSize: 13,
+    fontWeight: "600",
+    marginBottom: 8,
+  },
+  roleRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  roleOption: {
+    flex: 1,
+    paddingVertical: 11,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: "#E8C8D7",
+    backgroundColor: "#FFF9FC",
+    alignItems: "center",
+  },
+  roleOptionActive: {
+    backgroundColor: "#B95F85",
+    borderColor: "#B95F85",
+  },
+  roleOptionText: {
+    color: "#8C4765",
+    fontSize: 13,
+    fontWeight: "600",
+  },
+  roleOptionTextActive: {
+    color: "#FFFFFF",
   },
   submitButton: {
     backgroundColor: "#B95F85",

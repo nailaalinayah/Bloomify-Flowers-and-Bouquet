@@ -1,9 +1,11 @@
+// NIM: 202410370110011
+
+// 1. Imports
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
-  Alert,
   ActivityIndicator,
-  Image,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,28 +13,35 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useShop } from "../context/ShopContext";
+import { ProductImage } from "../components/ProductImage";
 import { useAuth } from "../context/AuthContext";
-import { formatRupiah } from "../data/flowers";
-import { getFlowers } from "../services/flowerService";
-import type { Flower } from "../types/flower";
+import { useShop } from "../context/ShopContext";
+import { formatRupiah, PRODUCT_CATEGORIES } from "../data/flowers";
 
-const categories = ["Semua", "Mawar", "Sunflower", "Pink", "Putih"];
+// 2. Constants
+const categories = ["Semua", ...PRODUCT_CATEGORIES];
 
+// 3. Home Screen Component
 export default function HomeScreen() {
-  //useState input pencarian dan kategori aktif.
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("Semua");
+  const [signingOut, setSigningOut] = useState(false);
 
-  // State untuk data dari API
-  const [flowers, setFlowers] = useState<Flower[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const {
+    flowers,
+    loadingProducts,
+    productsError,
+    refreshProducts,
+    favorites,
+    toggleFavorite,
+    cart,
+  } = useShop();
+  const { signOut, isSeller, role } = useAuth();
 
-  const { favorites, toggleFavorite, cart } = useShop();
-  const { signOut } = useAuth();
-
+  // 4. Handlers
   const handleSignOut = async () => {
+    if (signingOut) return;
+    setSigningOut(true);
     try {
       await signOut();
     } catch (signOutError) {
@@ -42,22 +51,10 @@ export default function HomeScreen() {
           ? signOutError.message
           : "Silakan coba lagi.",
       );
+    } finally {
+      setSigningOut(false);
     }
   };
-
-  //useEffect berjalan saat nilai pencarian/kategori berubah.
-  useEffect(() => {
-    console.log("Pencarian:", search);
-    console.log("Kategori aktif:", category);
-  }, [search, category]);
-
-  // Ambil data dari API satu kali saat layar pertama dibuka
-  useEffect(() => {
-    getFlowers()
-      .then((data) => setFlowers(data))
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, []);
 
   const filteredFlowers = flowers.filter((flower) => {
     const matchSearch = flower.name
@@ -69,12 +66,15 @@ export default function HomeScreen() {
     return matchSearch && matchCategory;
   });
 
+  // 5. Render UI
   return (
     <ScrollView style={styles.container}>
       <View style={styles.header}>
         <View>
           <Text style={styles.logo}>Bloomify 🌷</Text>
-          <Text style={styles.subtitle}>Flowers for every moment</Text>
+          <Text style={styles.subtitle}>
+            Flowers for every moment ({role === "seller" ? "Seller" : "Buyer"})
+          </Text>
         </View>
 
         <View style={styles.headerActions}>
@@ -84,8 +84,16 @@ export default function HomeScreen() {
           >
             <Text style={styles.topButtonText}>🛒 {cart.length}</Text>
           </Pressable>
-          <Pressable style={styles.signOutButton} onPress={handleSignOut}>
-            <Text style={styles.signOutText}>Keluar</Text>
+          <Pressable
+            style={styles.signOutButton}
+            onPress={handleSignOut}
+            disabled={signingOut}
+          >
+            {signingOut ? (
+              <ActivityIndicator size="small" color="#984B6E" />
+            ) : (
+              <Text style={styles.signOutText}>Keluar</Text>
+            )}
           </Pressable>
         </View>
       </View>
@@ -94,9 +102,24 @@ export default function HomeScreen() {
         <Text style={styles.heroTitle}>Bunga indah,</Text>
         <Text style={styles.heroTitle}>untuk cerita indahmu.</Text>
         <Text style={styles.heroText}>
-          Temukan buket favoritmu di Bloomify.
+          Temukan buket favoritmu dan cabang Bloomify terdekat.
         </Text>
       </View>
+
+      {isSeller && (
+        <Pressable
+          style={styles.sellerBanner}
+          onPress={() => router.push("/seller")}
+        >
+          <View style={styles.sellerBannerTextWrap}>
+            <Text style={styles.sellerBannerTitle}>🏪 Dashboard Seller</Text>
+            <Text style={styles.sellerBannerSub}>
+              Kelola produk buket dan cabang toko Anda
+            </Text>
+          </View>
+          <Text style={styles.sellerBannerArrow}>Buka →</Text>
+        </Pressable>
+      )}
 
       <TextInput
         style={styles.search}
@@ -119,6 +142,22 @@ export default function HomeScreen() {
           onPress={() => router.push("/cart")}
         >
           <Text style={styles.quickText}>🛒 Keranjang</Text>
+        </Pressable>
+      </View>
+
+      <View style={styles.quickLinks}>
+        <Pressable
+          style={styles.branchQuickButton}
+          onPress={() => router.push("/branches")}
+        >
+          <Text style={styles.quickText}>📍 Cabang Terdekat</Text>
+        </Pressable>
+
+        <Pressable
+          style={styles.branchQuickButton}
+          onPress={() => router.push("/map")}
+        >
+          <Text style={styles.quickText}>🗺️ Peta Cabang</Text>
         </Pressable>
       </View>
 
@@ -150,9 +189,16 @@ export default function HomeScreen() {
         ))}
       </ScrollView>
 
-      <Text style={styles.sectionTitle}>Pilihan Buket</Text>
+      <View style={styles.sectionHeaderRow}>
+        <Text style={styles.sectionTitle}>Pilihan Buket</Text>
+        <Pressable onPress={refreshProducts} disabled={loadingProducts}>
+          <Text style={styles.refreshText}>
+            {loadingProducts ? "Memuat..." : "↻ Segarkan"}
+          </Text>
+        </Pressable>
+      </View>
 
-      {loading && (
+      {loadingProducts && (
         <ActivityIndicator
           size="large"
           color="#B95F85"
@@ -160,15 +206,22 @@ export default function HomeScreen() {
         />
       )}
 
-      {error !== "" && <Text style={styles.emptyText}>{error}</Text>}
+      {productsError !== "" && (
+        <Text style={styles.emptyText}>{productsError}</Text>
+      )}
 
       <View style={styles.productList}>
         {filteredFlowers.map((flower) => (
           <View key={flower.id} style={styles.card}>
             <Pressable onPress={() => router.push(`/product/${flower.id}`)}>
-              <Image
-                source={{ uri: flower.image }}
-                style={styles.productImage}
+              <ProductImage
+                imageUrl={flower.image}
+                productId={flower.id}
+                imageStyle={styles.productImage}
+                fallbackStyle={styles.placeholderImage}
+                fallbackContent={
+                  <Text style={styles.placeholderEmoji}>💐</Text>
+                }
               />
               <View style={styles.productInfo}>
                 <Text style={styles.productName}>{flower.name}</Text>
@@ -198,9 +251,12 @@ export default function HomeScreen() {
         ))}
       </View>
 
-      {!loading && !error && filteredFlowers.length === 0 && (
+      {!loadingProducts && !productsError && filteredFlowers.length === 0 && (
         <Text style={styles.emptyText}>
-          Buket tidak ditemukan. Coba kata kunci lain.
+          Belum ada buket yang sesuai.{" "}
+          {isSeller
+            ? "Tambahkan produk dari Dashboard Seller."
+            : "Coba kata kunci lain atau tunggu seller menambah produk."}
         </Text>
       )}
 
@@ -209,6 +265,7 @@ export default function HomeScreen() {
   );
 }
 
+// 6. Styles
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -257,7 +314,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#F8DDE9",
     borderRadius: 22,
     padding: 22,
-    marginBottom: 18,
+    marginBottom: 14,
   },
   heroTitle: {
     fontSize: 23,
@@ -268,6 +325,34 @@ const styles = StyleSheet.create({
     marginTop: 10,
     color: "#815D6D",
   },
+  sellerBanner: {
+    backgroundColor: "#B95F85",
+    borderRadius: 16,
+    padding: 15,
+    marginBottom: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  sellerBannerTextWrap: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  sellerBannerTitle: {
+    color: "#FFFFFF",
+    fontWeight: "bold",
+    fontSize: 15,
+  },
+  sellerBannerSub: {
+    color: "#FCE8F1",
+    fontSize: 12,
+    marginTop: 3,
+  },
+  sellerBannerArrow: {
+    color: "#FFFFFF",
+    fontWeight: "bold",
+    fontSize: 14,
+  },
   search: {
     backgroundColor: "#FFFFFF",
     borderWidth: 1,
@@ -275,13 +360,13 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 15,
     paddingVertical: 13,
-    marginBottom: 14,
+    marginBottom: 12,
     color: "#633D50",
   },
   quickLinks: {
     flexDirection: "row",
     gap: 10,
-    marginBottom: 20,
+    marginBottom: 12,
   },
   quickButton: {
     flex: 1,
@@ -290,9 +375,27 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
   },
+  branchQuickButton: {
+    flex: 1,
+    backgroundColor: "#F9DFEA",
+    padding: 12,
+    borderRadius: 12,
+    alignItems: "center",
+  },
   quickText: {
     color: "#8C4765",
     fontWeight: "600",
+  },
+  sectionHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  refreshText: {
+    color: "#984B6E",
+    fontSize: 13,
+    fontWeight: "600",
+    marginBottom: 12,
   },
   sectionTitle: {
     fontSize: 19,
@@ -339,6 +442,16 @@ const styles = StyleSheet.create({
     width: "100%",
     height: 135,
     backgroundColor: "#F6EAF0",
+  },
+  placeholderImage: {
+    width: "100%",
+    height: 135,
+    backgroundColor: "#F6EAF0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  placeholderEmoji: {
+    fontSize: 38,
   },
   productInfo: {
     paddingHorizontal: 10,
@@ -391,6 +504,7 @@ const styles = StyleSheet.create({
     color: "#927583",
     textAlign: "center",
     marginTop: 25,
+    lineHeight: 20,
   },
   footer: {
     textAlign: "center",

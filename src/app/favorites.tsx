@@ -1,12 +1,12 @@
 import { router } from "expo-router";
 import {
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { ProductImage } from "../components/ProductImage";
 import { useShop } from "../context/ShopContext";
 import { formatRupiah } from "../data/flowers";
 
@@ -28,7 +28,13 @@ export default function FavoritesScreen() {
       ) : (
         favoriteFlowers.map((flower) => (
           <View style={styles.card} key={flower.id}>
-            <Image source={{ uri: flower.image }} style={styles.image} />
+            <ProductImage
+              imageUrl={flower.image}
+              productId={flower.id}
+              imageStyle={styles.image}
+              fallbackStyle={styles.imageFallback}
+              fallbackContent={<Text style={styles.fallbackEmoji}>💐</Text>}
+            />
 
             <View style={styles.info}>
               <Text style={styles.name}>{flower.name}</Text>
@@ -86,6 +92,15 @@ const styles = StyleSheet.create({
     height: 130,
     borderRadius: 12,
     backgroundColor: "#F6EAF0",
+  },
+  imageFallback: {
+    width: 110,
+    height: 130,
+    borderRadius: 12,
+    backgroundColor: "#F6EAF0",
+  },
+  fallbackEmoji: {
+    fontSize: 38,
   },
   info: {
     flex: 1,

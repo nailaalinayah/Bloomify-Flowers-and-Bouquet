@@ -1,11 +1,16 @@
+// NIM: 202410370110011
+
+// 1. Imports
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createClient } from "@supabase/supabase-js";
 import * as SecureStore from "expo-secure-store";
 import { Platform } from "react-native";
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+// 2. Environment Configuration
+const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
+const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
+// 3. Native & Web Storage Adapters
 const secureStorage = {
   async getItem(key: string) {
     const manifest = await SecureStore.getItemAsync(`${key}.manifest`);
@@ -84,6 +89,7 @@ const webStorage = {
   },
 };
 
+// 4. Supabase Client Initialization
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseKey);
 
 export const supabase =

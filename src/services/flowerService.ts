@@ -1,93 +1,243 @@
-import type { Flower, WikiSummary } from "../types/flower";
+// NIM: 202410370110011
 
-const WIKI_URL = "https://en.wikipedia.org/api/rest_v1/page/summary/";
+// 1. Imports
+import type { Flower } from "../data/flowers";
+import { resolveProductImageUrl } from "./storageService";
+import { supabase } from "./supabase";
 
-// Data tokomu sendiri (harga & kategori).
-// Deskripsi dan gambar diambil dari API berdasarkan wikiTitle.
-const catalog = [
-  {
-    id: 1,
-    wikiTitle: "Rose",
-    name: "Rose Bouquet",
-    category: "Mawar",
-    price: 150000,
-  },
-  {
-    id: 2,
-    wikiTitle: "Sunflower",
-    name: "Sunflower Bouquet",
-    category: "Sunflower",
-    price: 120000,
-  },
-  {
-    id: 3,
-    wikiTitle: "Peony",
-    name: "Pink Peony Bouquet",
-    category: "Pink",
-    price: 135000,
-  },
-  {
-    id: 4,
-    wikiTitle: "Lilium",
-    name: "White Lily Bouquet",
-    category: "Putih",
-    price: 140000,
-  },
-];
+// 2. Types
+type ProductRow = {
+  id: string;
+  seller_id: string | null;
+  name: string;
+  category: string;
+  price: number | string;
+  description: string | null;
+  image: string | null;
+  stock: number;
+  is_available: boolean;
+};
 
-type CatalogItem = (typeof catalog)[number];
+const PRODUCT_SELECT_COLUMNS =
+  "id,seller_id,name,category,price,description,image,stock,is_available";
 
-// Promise buatan sendiri: resolve() kalau sukses, reject() kalau gagal.
-// fetch() adalah async function bawaan, hasilnya diproses dengan .then().
-function getWikiSummary(title: string): Promise<WikiSummary> {
-  return new Promise((resolve, reject) => {
-    fetch(WIKI_URL + encodeURIComponent(title))
-      .then((response) => {
-        if (!response.ok) {
-          throw new Error("Status " + response.status);
-        }
-        return response.json() as Promise<WikiSummary>;
-      })
-      .then((result) => {
-        resolve(result);
-      })
-      .catch(() => {
-        reject(
-          new Error("Gagal mengambil data bunga. Periksa koneksi internetmu."),
-        );
-      });
-  });
+function logProductImage(message: string, details: Record<string, unknown>) {
+  if (__DEV__) {
+    console.info(`[Bloomify image] ${message}`, details);
+  }
 }
 
-// Menggabungkan data toko + data dari API menjadi object Flower
-function toFlower(item: CatalogItem, summary: WikiSummary): Flower {
+function safeImageUrlForLog(value: string): string {
+  const normalized = value.trim().toLowerCase();
+  if (normalized.startsWith("data:")) return "data:[redacted]";
+  if (normalized.startsWith("file://")) return "file://[local-image]";
+  if (normalized.startsWith("content://")) return "content://[local-image]";
+  if (normalized.startsWith("ph://")) return "ph://[local-image]";
+  if (normalized.startsWith("blob:")) return "blob:[local-image]";
+
+  return value
+    .replace(/\/\/[^/@]+@/, "//[redacted]@")
+    .split(/[?#]/, 1)[0];
+}
+
+export type ProductPayload = {
+  name: string;
+  category: string;
+  price: number;
+  description: string;
+  image: string;
+  stock: number;
+  is_available: boolean;
+};
+
+// 3. Mapper Helper
+function mapRowToFlower(row: ProductRow): Flower {
+  const image = row.image ? resolveProductImageUrl(row.image) : "";
+
+  if (!row.image) {
+    logProductImage("product has no image", { productId: row.id });
+  }
+
+  logProductImage("mapped product image", {
+    productId: row.id,
+    databaseImage: row.image ? safeImageUrlForLog(row.image) : row.image,
+    image: image ? safeImageUrlForLog(image) : image,
+  });
+
   return {
-    id: item.id,
-    name: item.name,
-    category: item.category,
-    price: item.price,
-    description: summary.extract,
-    image: summary.thumbnail?.source ?? "",
+    id: row.id,
+    seller_id: row.seller_id,
+    name: row.name,
+    category: row.category,
+    price: Number(row.price),
+    description: row.description ?? "",
+    image,
+    stock: row.stock,
+    is_available: row.is_available,
   };
 }
 
-// Custom async function: ambil semua bunga.
-// Promise.all menunggu semua request selesai.
-export async function getFlowers(): Promise<Flower[]> {
-  const summaries = await Promise.all(
-    catalog.map((item) => getWikiSummary(item.wikiTitle)),
-  );
-  return catalog.map((item, index) => toFlower(item, summaries[index]));
+function requireImageUrl(image: string): string {
+  const value = image.trim();
+  if (!value) {
+    throw new Error("URL foto produk wajib diisi.");
+  }
+  if (!/^https?:\/\//i.test(value)) {
+    throw new Error("URL foto produk harus berupa URL HTTP(S) yang valid.");
+  }
+  return value;
 }
 
-// Custom async function: ambil satu bunga berdasarkan id.
-export async function getFlowerById(id: number): Promise<Flower> {
-  const item = catalog.find((entry) => entry.id === id);
+function requireClient() {
+  if (!supabase) {
+    throw new Error("Supabase belum dikonfigurasi.");
+  }
+  return supabase;
+}
 
-  if (!item) {
-    throw new Error("Produk tidak ditemukan");
+// 4. Read Queries (Buyer & Seller)
+export async function getFlowers(): Promise<Flower[]> {
+  const client = requireClient();
+  const { data, error } = await client
+    .from("products")
+    .select(PRODUCT_SELECT_COLUMNS)
+    .eq("is_available", true)
+    .gt("stock", 0)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`Gagal memuat produk: ${error.message}`);
   }
 
-  const summary = await getWikiSummary(item.wikiTitle);
-  return toFlower(item, summary);
+  return ((data ?? []) as ProductRow[]).map(mapRowToFlower);
+}
+
+export async function getSellerFlowers(sellerId: string): Promise<Flower[]> {
+  const client = requireClient();
+  const { data, error } = await client
+    .from("products")
+    .select(PRODUCT_SELECT_COLUMNS)
+    .eq("seller_id", sellerId)
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    throw new Error(`Gagal memuat produk seller: ${error.message}`);
+  }
+
+  return ((data ?? []) as ProductRow[]).map(mapRowToFlower);
+}
+
+export async function getFlowerById(id: string): Promise<Flower> {
+  if (!id) {
+    throw new Error("ID produk tidak valid.");
+  }
+
+  const client = requireClient();
+  const { data, error } = await client
+    .from("products")
+    .select(PRODUCT_SELECT_COLUMNS)
+    .eq("id", id)
+    .single();
+
+  if (error?.code === "PGRST116") {
+    throw new Error("Produk tidak ditemukan.");
+  }
+  if (error) {
+    throw new Error(`Gagal memuat produk: ${error.message}`);
+  }
+  if (!data) {
+    throw new Error("Produk tidak ditemukan.");
+  }
+
+  return mapRowToFlower(data as ProductRow);
+}
+
+// 5. Write Mutations (Seller CRUD)
+export async function createProduct(
+  payload: ProductPayload,
+  sellerId: string,
+): Promise<Flower> {
+  const client = requireClient();
+  const image = requireImageUrl(payload.image);
+  logProductImage("saving image for new product", {
+    image: safeImageUrlForLog(image),
+  });
+
+  const { data, error } = await client
+    .from("products")
+    .insert({
+      seller_id: sellerId,
+      name: payload.name.trim(),
+      category: payload.category.trim(),
+      price: payload.price,
+      description: payload.description.trim(),
+      image,
+      stock: payload.stock,
+      is_available: payload.is_available,
+    })
+    .select(PRODUCT_SELECT_COLUMNS)
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "Gagal menambahkan produk.");
+  }
+
+  logProductImage("database returned image for new product", {
+    productId: data.id,
+    image: data.image ? safeImageUrlForLog(data.image) : data.image,
+  });
+  return mapRowToFlower(data as ProductRow);
+}
+
+export async function updateProduct(
+  id: string,
+  payload: ProductPayload,
+  sellerId: string,
+): Promise<Flower> {
+  const client = requireClient();
+  const image = requireImageUrl(payload.image);
+  logProductImage("saving image for product update", {
+    productId: id,
+    image: safeImageUrlForLog(image),
+  });
+
+  const { data, error } = await client
+    .from("products")
+    .update({
+      name: payload.name.trim(),
+      category: payload.category.trim(),
+      price: payload.price,
+      description: payload.description.trim(),
+      image,
+      stock: payload.stock,
+      is_available: payload.is_available,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .eq("seller_id", sellerId)
+    .select(PRODUCT_SELECT_COLUMNS)
+    .single();
+
+  if (error || !data) {
+    throw new Error(error?.message ?? "Gagal memperbarui produk.");
+  }
+
+  logProductImage("database returned image for updated product", {
+    productId: data.id,
+    image: data.image ? safeImageUrlForLog(data.image) : data.image,
+  });
+  return mapRowToFlower(data as ProductRow);
+}
+
+export async function deleteProduct(id: string, sellerId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client
+    .from("products")
+    .delete()
+    .eq("id", id)
+    .eq("seller_id", sellerId);
+
+  if (error) {
+    throw new Error(`Gagal menghapus produk: ${error.message}`);
+  }
 }

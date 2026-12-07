@@ -1,39 +1,45 @@
+// NIM: 202410370110011
+
+// 1. Imports
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { ProductImage } from "../../components/ProductImage";
 import { useShop } from "../../context/ShopContext";
-import { formatRupiah } from "../../data/flowers";
+import { formatRupiah, type Flower } from "../../data/flowers";
 import { getFlowerById } from "../../services/flowerService";
-import type { Flower } from "../../types/flower";
 
+// 2. Product Detail Screen Component
 export default function ProductDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = Array.isArray(params.id) ? params.id[0] : params.id;
 
   const [quantity, setQuantity] = useState(1);
-
   const { favorites, toggleFavorite, addToCart } = useShop();
 
-  // State untuk data dari API
   const [flower, setFlower] = useState<Flower | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Ambil satu bunga dari API memakai async/await
+  // 3. Load Product Detail from Supabase
   useEffect(() => {
     const loadFlower = async () => {
       try {
         setLoading(true);
         setError("");
-        const data = await getFlowerById(Number(id));
+        if (!id) {
+          throw new Error("ID produk tidak valid.");
+        }
+
+        const data = await getFlowerById(id);
         setFlower(data);
         setQuantity(1);
       } catch (err) {
@@ -46,6 +52,7 @@ export default function ProductDetailScreen() {
     loadFlower();
   }, [id]);
 
+  // 4. Loading & Error States
   if (loading) {
     return (
       <View style={styles.center}>
@@ -72,15 +79,24 @@ export default function ProductDetailScreen() {
     Alert.alert("Berhasil", "Buket sudah ditambahkan ke keranjang.");
   };
 
+  // 5. Render UI
   return (
     <ScrollView style={styles.container}>
-      <Image source={{ uri: flower.image }} style={styles.image} />
+      <ProductImage
+        imageUrl={flower.image}
+        productId={flower.id}
+        imageStyle={styles.image}
+        fallbackStyle={styles.placeholderImage}
+        fallbackContent={<Text style={styles.placeholderEmoji}>💐</Text>}
+      />
 
       <View style={styles.content}>
         <Text style={styles.category}>{flower.category}</Text>
         <Text style={styles.title}>{flower.name}</Text>
         <Text style={styles.price}>{formatRupiah(flower.price)}</Text>
-        <Text style={styles.description}>{flower.description}</Text>
+        <Text style={styles.description}>
+          {flower.description || "Buket bunga pilihan dari Bloomify."}
+        </Text>
 
         <Text style={styles.label}>Jumlah buket</Text>
 
@@ -134,6 +150,7 @@ export default function ProductDetailScreen() {
   );
 }
 
+// 6. Styles
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -143,6 +160,16 @@ const styles = StyleSheet.create({
     width: "100%",
     height: 300,
     backgroundColor: "#F6EAF0",
+  },
+  placeholderImage: {
+    width: "100%",
+    height: 300,
+    backgroundColor: "#F6EAF0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  placeholderEmoji: {
+    fontSize: 64,
   },
   content: {
     padding: 20,

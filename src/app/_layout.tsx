@@ -1,18 +1,19 @@
-// NIM: 202410370110011
-
 // 1. Imports
 import { Stack } from "expo-router";
 import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { AuthProvider, useAuth } from "../context/AuthContext";
+import { NotificationProvider } from "../context/NotificationContext";
 import { ShopProvider } from "../context/ShopContext";
 
 // 2. Root Layout Wrapper
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <ShopProvider>
-        <RootNavigator />
-      </ShopProvider>
+      <NotificationProvider>
+        <ShopProvider>
+          <RootNavigator />
+        </ShopProvider>
+      </NotificationProvider>
     </AuthProvider>
   );
 }
@@ -53,6 +54,7 @@ function RootNavigator() {
         <Stack.Screen name="checkout" options={{ title: "Checkout" }} />
         <Stack.Screen name="branches" options={{ title: "Cabang Terdekat" }} />
         <Stack.Screen name="map" options={{ title: "Peta Cabang" }} />
+        <Stack.Screen name="notifications" options={{ title: "Notifikasi" }} />
         <Stack.Screen name="BloomifyStyles" options={{ headerShown: false }} />
         <Stack.Screen
           name="success"

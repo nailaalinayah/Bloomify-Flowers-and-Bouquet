@@ -1,8 +1,7 @@
-// 1. Imports
 import type { Branch } from "../data/flowers";
 import { supabase } from "./supabase";
 
-// 2. Types
+// Types
 export type BranchPayload = {
   name: string;
   address: string;
@@ -11,7 +10,7 @@ export type BranchPayload = {
 };
 
 export type ActiveBranch = {
-  id: string;
+  id: number;
   name: string;
   address: string;
   latitude: number;
@@ -20,30 +19,73 @@ export type ActiveBranch = {
   is_active: boolean;
 };
 
+// Supabase Client
 function requireClient() {
   if (!supabase) {
     throw new Error("Supabase belum dikonfigurasi.");
   }
+
   return supabase;
 }
 
-// 3. Read Queries (Buyer & Seller)
+// Normalize Branch Coordinates
+function normalizeBranch(row: any): Branch {
+  if (
+    row.latitude === null ||
+    row.latitude === undefined ||
+    row.longitude === null ||
+    row.longitude === undefined
+  ) {
+    throw new Error(
+      `Koordinat cabang ${row.name} belum lengkap di database.`,
+    );
+  }
+
+  const latitude = Number(row.latitude);
+  const longitude = Number(row.longitude);
+
+  if (
+    !Number.isFinite(latitude) ||
+    !Number.isFinite(longitude) ||
+    latitude < -90 ||
+    latitude > 90 ||
+    longitude < -180 ||
+    longitude > 180
+  ) {
+    throw new Error(
+      `Koordinat cabang ${row.name} tidak valid.`,
+    );
+  }
+
+  return {
+    ...row,
+    latitude,
+    longitude,
+  } as Branch;
+}
+
+// READ: Get All Branches
 export async function getBranches(): Promise<Branch[]> {
   const client = requireClient();
+
   const { data, error } = await client
     .from("branches")
     .select("*")
     .order("created_at", { ascending: false });
 
   if (error) {
-    throw new Error(`Gagal memuat daftar cabang: ${error.message}`);
+    throw new Error(
+      `Gagal memuat daftar cabang: ${error.message}`,
+    );
   }
 
-  return (data ?? []) as Branch[];
+  return (data ?? []).map(normalizeBranch);
 }
 
+// READ: Get Active Branches
 export async function getActiveBranches(): Promise<ActiveBranch[]> {
   const client = requireClient();
+
   const { data, error } = await client
     .from("branches")
     .select("id, name, address, latitude, longitude, maps_url, is_active")
@@ -51,14 +93,24 @@ export async function getActiveBranches(): Promise<ActiveBranch[]> {
     .order("created_at", { ascending: false });
 
   if (error) {
-    throw new Error(`Gagal memuat peta cabang: ${error.message}`);
+    throw new Error(
+      `Gagal memuat peta cabang: ${error.message}`,
+    );
   }
 
-  return (data ?? []) as ActiveBranch[];
+  return (data ?? []).map((row) => ({
+    ...row,
+    latitude: Number(row.latitude),
+    longitude: Number(row.longitude),
+  })) as ActiveBranch[];
 }
 
-export async function getSellerBranches(userId: string): Promise<Branch[]> {
+// READ: Get Seller Branches
+export async function getSellerBranches(
+  userId: string,
+): Promise<Branch[]> {
   const client = requireClient();
+
   const { data, error } = await client
     .from("branches")
     .select("*")
@@ -66,14 +118,20 @@ export async function getSellerBranches(userId: string): Promise<Branch[]> {
     .order("created_at", { ascending: false });
 
   if (error) {
-    throw new Error(`Gagal memuat cabang seller: ${error.message}`);
+    throw new Error(
+      `Gagal memuat cabang seller: ${error.message}`,
+    );
   }
 
-  return (data ?? []) as Branch[];
+  return (data ?? []).map(normalizeBranch);
 }
 
-export async function getBranchById(id: number): Promise<Branch> {
+// READ: Get Branch By ID
+export async function getBranchById(
+  id: number,
+): Promise<Branch> {
   const client = requireClient();
+
   const { data, error } = await client
     .from("branches")
     .select("*")
@@ -84,15 +142,16 @@ export async function getBranchById(id: number): Promise<Branch> {
     throw new Error("Cabang tidak ditemukan.");
   }
 
-  return data as Branch;
+  return normalizeBranch(data);
 }
 
-// 4. Write Mutations (Seller CRUD)
+// CREATE: Add Branch
 export async function createBranch(
   payload: BranchPayload,
   userId: string,
 ): Promise<Branch> {
   const client = requireClient();
+
   const { data, error } = await client
     .from("branches")
     .insert({
@@ -106,18 +165,22 @@ export async function createBranch(
     .single();
 
   if (error || !data) {
-    throw new Error(error?.message ?? "Gagal menambahkan cabang.");
+    throw new Error(
+      error?.message ?? "Gagal menambahkan cabang.",
+    );
   }
 
-  return data as Branch;
+  return normalizeBranch(data);
 }
 
+// UPDATE: Edit Branch
 export async function updateBranch(
   id: number,
   payload: BranchPayload,
   userId: string,
 ): Promise<Branch> {
   const client = requireClient();
+
   const { data, error } = await client
     .from("branches")
     .update({
@@ -133,14 +196,21 @@ export async function updateBranch(
     .single();
 
   if (error || !data) {
-    throw new Error(error?.message ?? "Gagal memperbarui cabang.");
+    throw new Error(
+      error?.message ?? "Gagal memperbarui cabang.",
+    );
   }
 
-  return data as Branch;
+  return normalizeBranch(data);
 }
 
-export async function deleteBranch(id: number, userId: string): Promise<void> {
+// DELETE: Remove Branch
+export async function deleteBranch(
+  id: number,
+  userId: string,
+): Promise<void> {
   const client = requireClient();
+
   const { error } = await client
     .from("branches")
     .delete()
@@ -148,6 +218,8 @@ export async function deleteBranch(id: number, userId: string): Promise<void> {
     .eq("user_id", userId);
 
   if (error) {
-    throw new Error(`Gagal menghapus cabang: ${error.message}`);
+    throw new Error(
+      `Gagal menghapus cabang: ${error.message}`,
+    );
   }
 }

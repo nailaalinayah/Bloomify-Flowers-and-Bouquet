@@ -1,5 +1,3 @@
-// NIM: 202410370110011
-
 // 1. Product & Branch Interfaces
 export interface Flower {
   id: string;

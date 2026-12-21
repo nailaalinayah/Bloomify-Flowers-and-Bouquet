@@ -1,5 +1,3 @@
-// NIM: 202410370110011
-
 // 1. Imports
 import { router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";

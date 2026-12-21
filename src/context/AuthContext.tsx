@@ -1,6 +1,4 @@
-// NIM: 202410370110011
 
-// 1. Imports
 import {
   createContext,
   useCallback,
@@ -10,9 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import type { Session } from "@supabase/supabase-js";
+import * as Device from "expo-device";
+import * as Notifications from "expo-notifications";
+import { Platform } from "react-native";
 import { isSupabaseConfigured, supabase } from "../services/supabase";
+import { getExpoProjectId } from "../services/notificationService";
 
-// 2. Types
 export type UserRole = "buyer" | "seller";
 
 type AuthContextValue = {
@@ -29,7 +30,6 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
-// 3. Helper Function to Resolve Role from Profiles or Metadata
 async function resolveUserRole(activeSession: Session | null): Promise<UserRole> {
   if (!activeSession?.user) {
     return "buyer";
@@ -59,7 +59,6 @@ async function resolveUserRole(activeSession: Session | null): Promise<UserRole>
   return metadataRole;
 }
 
-// 4. AuthProvider Component
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<UserRole>("buyer");
@@ -79,8 +78,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!isMounted) return;
+
       setSession(nextSession);
       setLoading(true);
+
       syncRole(nextSession).finally(() => {
         if (isMounted) {
           setLoading(false);
@@ -100,6 +101,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         "Supabase belum dikonfigurasi. Isi URL dan anon key di .env.local.",
       );
     }
+
     return supabase;
   };
 
@@ -108,6 +110,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email,
       password,
     });
+
     if (error) throw error;
   };
 
@@ -123,12 +126,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         data: { role: selectedRole },
       },
     });
+
     if (error) throw error;
+
     return data.session !== null;
   };
 
   const signOut = async () => {
-    const { error } = await requireClient().auth.signOut();
+    const client = requireClient();
+
+    if (session?.user?.id && Platform.OS !== "web" && Device.isDevice) {
+      const projectId = getExpoProjectId();
+
+      if (projectId) {
+        const tokenResult = await Notifications.getExpoPushTokenAsync({
+          projectId,
+        });
+
+        const { error: deleteError } = await client
+          .from("push_tokens")
+          .delete()
+          .eq("user_id", session.user.id)
+          .eq("expo_push_token", tokenResult.data);
+
+        if (deleteError) {
+          throw new Error(
+            `Gagal menghapus token notifikasi: ${deleteError.message}`,
+          );
+        }
+      }
+    }
+
+    const { error } = await client.auth.signOut();
+
     if (error) throw error;
   };
 
@@ -155,7 +185,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 }
 
-// 5. Custom Hook
 export function useAuth() {
   const context = useContext(AuthContext);
 

@@ -1,5 +1,3 @@
-// NIM: 202410370110011
-
 // 1. Imports
 import type { Flower } from "../data/flowers";
 import { resolveProductImageUrl } from "./storageService";

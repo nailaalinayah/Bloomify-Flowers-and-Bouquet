@@ -83,6 +83,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
   const handledResponseKeysRef = useRef<Set<string>>(new Set());
   const pendingColdStartResponseRef =
     useRef<Notifications.NotificationResponse | null>(null);
+  const autoRegisteredUserRef = useRef<string | null>(null);
 
   const isPhysicalDevice = Platform.OS !== "web" && Device.isDevice;
   const projectId = getExpoProjectId();
@@ -164,6 +165,30 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       setRegisteringToken(false);
     }
   }, [registeringToken, session]);
+
+  // Otomatis mendaftarkan token setelah pengguna login
+  useEffect(() => {
+    const userId = session?.user?.id;
+
+    if (authLoading) return;
+
+    if (!userId) {
+      autoRegisteredUserRef.current = null;
+      return;
+    }
+
+    if (!isPhysicalDevice) return;
+
+    if (autoRegisteredUserRef.current === userId) return;
+
+    autoRegisteredUserRef.current = userId;
+    void registerPushToken();
+  }, [
+    authLoading,
+    isPhysicalDevice,
+    session?.user?.id,
+    registerPushToken,
+  ]);
 
   useEffect(() => {
     let active = true;

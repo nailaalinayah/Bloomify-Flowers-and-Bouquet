@@ -1,4 +1,4 @@
-// 1. Imports
+
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import {
@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { ProductImage } from "../../components/ProductImage";
@@ -16,11 +17,10 @@ import { useShop } from "../../context/ShopContext";
 import { formatRupiah, type Branch, type Flower } from "../../data/flowers";
 import { deleteBranch, getSellerBranches } from "../../services/branchService";
 import { deleteProduct, getSellerFlowers } from "../../services/flowerService";
+import { supabase } from "../../services/supabase";
 
-// 2. Types
-type SellerTab = "products" | "branches";
+type SellerTab = "products" | "branches" | "broadcast";
 
-// 3. Seller Dashboard Screen
 export default function SellerDashboardScreen() {
   const { session, isSeller } = useAuth();
   const { refreshProducts } = useShop();
@@ -33,23 +33,30 @@ export default function SellerDashboardScreen() {
   const [error, setError] = useState("");
   const [branchError, setBranchError] = useState("");
 
-  // 4. Load Seller Data on Focus
+  const [broadcastTitle, setBroadcastTitle] = useState("");
+  const [broadcastBody, setBroadcastBody] = useState("");
+  const [sendingBroadcast, setSendingBroadcast] = useState(false);
+
   const userId = session?.user?.id;
+
   const loadSellerData = useCallback(async () => {
     if (!userId || !isSeller) return;
 
     setLoading(true);
     setError("");
+
     try {
       const [productResult, branchResult] = await Promise.allSettled([
         getSellerFlowers(userId),
         getSellerBranches(userId),
       ]);
+
       if (productResult.status === "rejected") {
         throw productResult.reason;
       }
 
       setProducts(productResult.value);
+
       if (branchResult.status === "fulfilled") {
         setBranches(branchResult.value);
         setBranchError("");
@@ -76,7 +83,6 @@ export default function SellerDashboardScreen() {
     }, [loadSellerData]),
   );
 
-  // 5. Delete Handlers (Cegah Aksi Ganda)
   const handleDeleteProduct = (product: Flower) => {
     if (!session?.user || deletingKey) return;
 
@@ -88,9 +94,12 @@ export default function SellerDashboardScreen() {
         onPress: async () => {
           const key = `product-${product.id}`;
           setDeletingKey(key);
+
           try {
             await deleteProduct(product.id, session.user.id);
-            setProducts((prev) => prev.filter((item) => item.id !== product.id));
+            setProducts((prev) =>
+              prev.filter((item) => item.id !== product.id),
+            );
             await refreshProducts();
           } catch (err) {
             Alert.alert(
@@ -116,9 +125,12 @@ export default function SellerDashboardScreen() {
         onPress: async () => {
           const key = `branch-${branch.id}`;
           setDeletingKey(key);
+
           try {
             await deleteBranch(branch.id, session.user.id);
-            setBranches((prev) => prev.filter((item) => item.id !== branch.id));
+            setBranches((prev) =>
+              prev.filter((item) => item.id !== branch.id),
+            );
           } catch (err) {
             Alert.alert(
               "Gagal menghapus cabang",
@@ -132,12 +144,77 @@ export default function SellerDashboardScreen() {
     ]);
   };
 
-  // 6. Render UI
+  const handleSendBroadcast = async () => {
+    const title = broadcastTitle.trim();
+    const body = broadcastBody.trim();
+
+    if (!title || !body) {
+      Alert.alert("Data belum lengkap", "Isi judul dan pesan notifikasi.");
+      return;
+    }
+
+    if (title.length > 100) {
+      Alert.alert("Judul terlalu panjang", "Judul maksimal 100 karakter.");
+      return;
+    }
+
+    if (body.length > 1000) {
+      Alert.alert("Pesan terlalu panjang", "Pesan maksimal 1000 karakter.");
+      return;
+    }
+
+    if (!supabase) {
+      Alert.alert("Gagal", "Koneksi Supabase belum tersedia.");
+      return;
+    }
+
+    if (!isSeller) {
+      Alert.alert("Akses ditolak", "Hanya Seller yang dapat mengirim notifikasi.");
+      return;
+    }
+
+    setSendingBroadcast(true);
+
+    try {
+      const { data, error: functionError } =
+        await supabase.functions.invoke("send-broadcast", {
+          body: {
+            title,
+            body,
+          },
+        });
+
+      if (functionError) {
+        throw new Error(functionError.message);
+      }
+
+      if (!data?.success) {
+        throw new Error(data?.error || "Broadcast gagal dikirim.");
+      }
+
+      Alert.alert(
+        "Broadcast Selesai",
+        `${data.message}\n\nTotal token: ${data.totalTokens}\nBerhasil diproses: ${data.successCount}\nGagal: ${data.failedCount}`,
+      );
+
+      setBroadcastTitle("");
+      setBroadcastBody("");
+    } catch (err) {
+      Alert.alert(
+        "Gagal Mengirim Notifikasi",
+        err instanceof Error ? err.message : "Terjadi kesalahan.",
+      );
+    } finally {
+      setSendingBroadcast(false);
+    }
+  };
+
   return (
-    <ScrollView style={styles.container}>
+    <ScrollView style={styles.container} keyboardShouldPersistTaps="handled">
       <Text style={styles.heading}>Kelola Toko Seller 🏪</Text>
       <Text style={styles.subtitle}>
-        Tambah, ubah, dan hapus produk buket serta cabang milik Anda.
+        Kelola produk, cabang, dan kirim informasi terbaru kepada pengguna
+        Bloomify.
       </Text>
 
       <View style={styles.tabRow}>
@@ -174,24 +251,43 @@ export default function SellerDashboardScreen() {
             Cabang ({branches.length})
           </Text>
         </Pressable>
+
+        <Pressable
+          style={[
+            styles.tabButton,
+            activeTab === "broadcast" && styles.tabButtonActive,
+          ]}
+          onPress={() => setActiveTab("broadcast")}
+        >
+          <Text
+            style={[
+              styles.tabText,
+              activeTab === "broadcast" && styles.tabTextActive,
+            ]}
+          >
+            Broadcast
+          </Text>
+        </Pressable>
       </View>
 
-      <Pressable
-        style={styles.addButton}
-        onPress={() =>
-          router.push(
-            activeTab === "products"
-              ? "/seller/product-form"
-              : "/seller/branch-form",
-          )
-        }
-      >
-        <Text style={styles.addButtonText}>
-          {activeTab === "products" ? "+ Tambah Produk" : "+ Tambah Cabang"}
-        </Text>
-      </Pressable>
+      {activeTab !== "broadcast" && (
+        <Pressable
+          style={styles.addButton}
+          onPress={() =>
+            router.push(
+              activeTab === "products"
+                ? "/seller/product-form"
+                : "/seller/branch-form",
+            )
+          }
+        >
+          <Text style={styles.addButtonText}>
+            {activeTab === "products" ? "+ Tambah Produk" : "+ Tambah Cabang"}
+          </Text>
+        </Pressable>
+      )}
 
-      {loading && (
+      {loading && activeTab !== "broadcast" && (
         <ActivityIndicator
           size="large"
           color="#B95F85"
@@ -202,12 +298,13 @@ export default function SellerDashboardScreen() {
       {activeTab === "products" && error !== "" && (
         <Text style={styles.errorText}>{error}</Text>
       )}
+
       {activeTab === "branches" && branchError !== "" && (
         <Text style={styles.errorText}>{branchError}</Text>
       )}
 
       {!loading &&
-      !branchError &&
+        !error &&
         activeTab === "products" &&
         products.length === 0 && (
           <Text style={styles.emptyText}>
@@ -217,7 +314,7 @@ export default function SellerDashboardScreen() {
         )}
 
       {!loading &&
-        !error &&
+        !branchError &&
         activeTab === "branches" &&
         branches.length === 0 && (
           <Text style={styles.emptyText}>
@@ -230,6 +327,7 @@ export default function SellerDashboardScreen() {
         activeTab === "products" &&
         products.map((product) => {
           const isDeleting = deletingKey === `product-${product.id}`;
+
           return (
             <View key={product.id} style={styles.card}>
               <View style={styles.productRow}>
@@ -283,6 +381,7 @@ export default function SellerDashboardScreen() {
         activeTab === "branches" &&
         branches.map((branch) => {
           const isDeleting = deletingKey === `branch-${branch.id}`;
+
           return (
             <View key={branch.id} style={styles.card}>
               <Text style={styles.cardTitle}>{branch.name}</Text>
@@ -318,11 +417,70 @@ export default function SellerDashboardScreen() {
             </View>
           );
         })}
+
+      {activeTab === "broadcast" && (
+        <View style={styles.broadcastCard}>
+          <Text style={styles.broadcastTitle}>🔔 Kirim Broadcast</Text>
+          <Text style={styles.broadcastDescription}>
+            Kirim notifikasi promo, informasi produk baru, atau pengumuman
+            kepada pengguna Bloomify yang sudah mengaktifkan notifikasi.
+          </Text>
+
+          <Text style={styles.inputLabel}>Judul Notifikasi</Text>
+          <TextInput
+            style={styles.input}
+            placeholder="Contoh: Promo Spesial Bloomify!"
+            placeholderTextColor="#A98A99"
+            value={broadcastTitle}
+            onChangeText={setBroadcastTitle}
+            maxLength={100}
+          />
+          <Text style={styles.characterCount}>
+            {broadcastTitle.length}/100 karakter
+          </Text>
+
+          <Text style={styles.inputLabel}>Isi Notifikasi</Text>
+          <TextInput
+            style={[styles.input, styles.messageInput]}
+            placeholder="Tulis informasi atau promo yang ingin disampaikan..."
+            placeholderTextColor="#A98A99"
+            value={broadcastBody}
+            onChangeText={setBroadcastBody}
+            multiline
+            textAlignVertical="top"
+            maxLength={1000}
+          />
+          <Text style={styles.characterCount}>
+            {broadcastBody.length}/1000 karakter
+          </Text>
+
+          <Pressable
+            style={[
+              styles.sendButton,
+              sendingBroadcast && styles.sendButtonDisabled,
+            ]}
+            onPress={handleSendBroadcast}
+            disabled={sendingBroadcast}
+          >
+            {sendingBroadcast ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.sendButtonText}>
+                🔔 Kirim Notifikasi
+              </Text>
+            )}
+          </Pressable>
+
+          <Text style={styles.broadcastNote}>
+            Notifikasi dikirim ke semua Expo Push Token yang tersimpan di
+            database Bloomify.
+          </Text>
+        </View>
+      )}
     </ScrollView>
   );
 }
 
-// 7. Styles
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -342,12 +500,13 @@ const styles = StyleSheet.create({
   },
   tabRow: {
     flexDirection: "row",
-    gap: 10,
+    gap: 7,
     marginBottom: 14,
   },
   tabButton: {
     flex: 1,
     paddingVertical: 12,
+    paddingHorizontal: 4,
     borderRadius: 12,
     backgroundColor: "#F5E7EE",
     alignItems: "center",
@@ -358,6 +517,7 @@ const styles = StyleSheet.create({
   tabText: {
     color: "#8C4765",
     fontWeight: "bold",
+    fontSize: 12,
   },
   tabTextActive: {
     color: "#FFFFFF",
@@ -469,5 +629,71 @@ const styles = StyleSheet.create({
   deleteButtonText: {
     color: "#A52D4E",
     fontWeight: "bold",
+  },
+  broadcastCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#F3E2EA",
+    marginBottom: 20,
+  },
+  broadcastTitle: {
+    fontSize: 19,
+    fontWeight: "bold",
+    color: "#87435F",
+  },
+  broadcastDescription: {
+    color: "#927583",
+    lineHeight: 20,
+    marginTop: 8,
+    marginBottom: 20,
+  },
+  inputLabel: {
+    color: "#603B4E",
+    fontWeight: "bold",
+    marginBottom: 8,
+    marginTop: 10,
+  },
+  input: {
+    backgroundColor: "#FFF9FC",
+    borderWidth: 1,
+    borderColor: "#F0D5E1",
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    paddingVertical: 12,
+    color: "#603B4E",
+    fontSize: 14,
+  },
+  messageInput: {
+    minHeight: 120,
+  },
+  characterCount: {
+    textAlign: "right",
+    color: "#A17F90",
+    fontSize: 11,
+    marginTop: 5,
+  },
+  sendButton: {
+    backgroundColor: "#B95F85",
+    paddingVertical: 15,
+    borderRadius: 12,
+    alignItems: "center",
+    marginTop: 20,
+  },
+  sendButtonDisabled: {
+    opacity: 0.6,
+  },
+  sendButtonText: {
+    color: "#FFFFFF",
+    fontWeight: "bold",
+    fontSize: 15,
+  },
+  broadcastNote: {
+    color: "#A17F90",
+    fontSize: 11,
+    lineHeight: 17,
+    textAlign: "center",
+    marginTop: 12,
   },
 });

@@ -159,13 +159,6 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      <Pressable
-        style={styles.notificationQuickButton}
-        onPress={() => router.push("/notifications")}
-      >
-        <Text style={styles.quickText}>🔔 Notifikasi & Pengingat Promo</Text>
-      </Pressable>
-
       <Text style={styles.sectionTitle}>Kategori</Text>
 
       <ScrollView
@@ -386,13 +379,6 @@ const styles = StyleSheet.create({
     padding: 12,
     borderRadius: 12,
     alignItems: "center",
-  },
-  notificationQuickButton: {
-    backgroundColor: "#F5E7EE",
-    padding: 12,
-    borderRadius: 12,
-    alignItems: "center",
-    marginBottom: 16,
   },
   quickText: {
     color: "#8C4765",
